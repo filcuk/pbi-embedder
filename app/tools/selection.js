@@ -15,6 +15,7 @@
  *   quoteStyle: QuoteStyle,
  *   formatting: Formatting,
  *   includeParsing: boolean,
+ *   fullDefinition: boolean,
  *   convertQuotes: boolean,
  *   gzip: boolean,
  * }} ToolSelection
@@ -119,9 +120,11 @@ export function formatConversionLead({ input, output }) {
  *   setFamily: (family: Family) => ToolSelection,
  *   setInput: (input: Format) => ToolSelection,
  *   setOutput: (output: Format) => ToolSelection,
+ *   swap: () => ToolSelection,
  *   setQuoteStyle: (quoteStyle: QuoteStyle) => ToolSelection,
  *   setFormatting: (formatting: Formatting) => ToolSelection,
  *   setIncludeParsing: (includeParsing: boolean) => ToolSelection,
+ *   setFullDefinition: (fullDefinition: boolean) => ToolSelection,
  *   setConvertQuotes: (convertQuotes: boolean) => ToolSelection,
  *   setGzip: (gzip: boolean) => ToolSelection,
  *   heading: () => string,
@@ -131,6 +134,7 @@ export function formatConversionLead({ input, output }) {
  *   showIncludeParsing: () => boolean,
  *   showGzip: () => boolean,
  *   showConvertQuotes: () => boolean,
+ *   showFullDefinition: () => boolean,
  * }}
  */
 export function createSelection(initial = {}) {
@@ -149,6 +153,7 @@ export function createSelection(initial = {}) {
   /** @type {Formatting} */
   let formatting = resolveFormatting(initial);
   let includeParsing = Boolean(initial.includeParsing);
+  let fullDefinition = Boolean(initial.fullDefinition);
   let convertQuotes =
     initial.convertQuotes === undefined ? true : Boolean(initial.convertQuotes);
   let gzip = initial.gzip === undefined ? true : Boolean(initial.gzip);
@@ -166,6 +171,7 @@ export function createSelection(initial = {}) {
       quoteStyle,
       formatting,
       includeParsing,
+      fullDefinition,
       convertQuotes,
       gzip,
     };
@@ -188,6 +194,11 @@ export function createSelection(initial = {}) {
       output = next;
       return snapshot();
     },
+    /** Exchange input and output formats (always distinct, so always valid). */
+    swap() {
+      [input, output] = [output, input];
+      return snapshot();
+    },
     setQuoteStyle(next) {
       quoteStyle = next === "single" ? "single" : "escaped";
       return snapshot();
@@ -199,6 +210,10 @@ export function createSelection(initial = {}) {
     },
     setIncludeParsing(next) {
       includeParsing = Boolean(next);
+      return snapshot();
+    },
+    setFullDefinition(next) {
+      fullDefinition = Boolean(next);
       return snapshot();
     },
     setConvertQuotes(next) {
@@ -229,6 +244,10 @@ export function createSelection(initial = {}) {
     },
     showConvertQuotes() {
       return quoteStyle === "single" && includeParsing;
+    },
+    /** Full definition only applies on top of include parsing. */
+    showFullDefinition() {
+      return includeParsing;
     },
   };
 }

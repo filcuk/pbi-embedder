@@ -330,15 +330,23 @@ export function encodeJsonText(records, { pretty = true } = {}) {
 
 /**
  * Decode Base64 (optionally GZip-compressed) JSON records.
- * Also accepts a let-query that assigns the payload to a `Base64` step.
+ * Also accepts a Power Query query wrapping the payload (see
+ * {@link extractBase64Query}); its `Binary.Decompress` step, not `gzip`,
+ * then decides whether to decompress.
  * @param {string} text
  * @param {{ gzip?: boolean }} [options]
  * @returns {Promise<RecordRow[]>}
  */
 export async function parseBase64Text(text, { gzip = true } = {}) {
-  const payload = extractBase64Payload(String(text ?? ""));
+  const { payload, compression } = extractBase64Query(String(text ?? ""));
+  if (compression === "deflate") {
+    throw new Error(
+      "Deflate-compressed queries are not supported. Use GZip or no compression."
+    );
+  }
+  const useGzip = compression === null ? gzip : compression === "gzip";
   let bytes = base64ToBytes(payload);
-  if (gzip) {
+  if (useGzip) {
     try {
       bytes = await gunzipBytes(bytes);
     } catch (error) {
@@ -362,14 +370,15 @@ export async function parseBase64Text(text, { gzip = true } = {}) {
 
 /**
  * Encode records as Base64 (optionally GZip-compressed) compact JSON.
- * Include parsing: wrap in a `let … in` that decodes Base64 (and GZip) to a table.
+ * Include parsing: wrap in a single `Table.FromRecords(Json.Document(…))` expression.
+ * Full definition (with include parsing): wrap that in `let Source = … in Source`.
  * @param {RecordRow[]} records
- * @param {{ gzip?: boolean, includeParsing?: boolean }} [options]
+ * @param {{ gzip?: boolean, includeParsing?: boolean, fullDefinition?: boolean }} [options]
  * @returns {Promise<string>}
  */
 export async function encodeBase64Text(
   records,
-  { gzip = true, includeParsing = false } = {}
+  { gzip = true, includeParsing = false, fullDefinition = false } = {}
 ) {
   let bytes = textEncoder.encode(encodeJsonText(records, { pretty: false }));
   if (gzip) {
@@ -377,47 +386,67 @@ export async function encodeBase64Text(
   }
   const encoded = bytesToBase64(bytes);
   if (!includeParsing) return encoded;
-  return wrapBase64WithParsing(encoded, { gzip });
+  return wrapBase64WithParsing(encoded, { gzip, fullDefinition });
 }
 
 /**
- * Wrap a Base64 payload in a Power Query query that parses it to a table.
+ * Wrap a bare M expression into a paste-ready Advanced Editor query
+ * (`let Source = … in Source`), matching pbi-tabulator's Full definition.
+ * @param {string} expression
+ */
+export function wrapFullDefinition(expression) {
+  const body = String(expression ?? "")
+    .split("\n")
+    .map((line, i) => (i === 0 || line === "" ? line : `    ${line}`))
+    .join("\n");
+  return `let\n    Source = ${body}\nin\n    Source`;
+}
+
+/**
+ * Wrap a Base64 payload in a single Power Query expression that parses it to
+ * a table (bare nested calls, no `let … in`, matching pbi-tabulator's
+ * `Binary.FromText` dialect).
+ * Full definition wraps that expression in `let Source = … in Source`.
  * @param {string} base64Text
- * @param {{ gzip?: boolean }} [options]
+ * @param {{ gzip?: boolean, fullDefinition?: boolean }} [options]
  */
-export function wrapBase64WithParsing(base64Text, { gzip = true } = {}) {
-  const literal = `"${escapeMTextBody(base64Text)}"`;
-  const bytesStep = gzip
-    ? "Binary.Decompress(Binary.FromText(Base64, BinaryEncoding.Base64), Compression.GZip)"
-    : "Binary.FromText(Base64, BinaryEncoding.Base64)";
-  return [
-    "let",
-    `    Base64 = ${literal},`,
-    `    Binary = ${bytesStep},`,
-    "    JSON = Text.FromBinary(Binary),",
-    "    Source = Table.FromRecords(Json.Document(JSON))",
-    "in",
-    "    Source",
+export function wrapBase64WithParsing(
+  base64Text,
+  { gzip = true, fullDefinition = false } = {}
+) {
+  const fromText = `Binary.FromText("${escapeMTextBody(base64Text)}", BinaryEncoding.Base64)`;
+  const binary = gzip
+    ? [
+        "Binary.Decompress(",
+        `    ${fromText},`,
+        "    Compression.GZip",
+        ")",
+      ]
+    : [fromText];
+  const indent = (lines, pad) => lines.map((line) => `${pad}${line}`);
+  const expression = [
+    "Table.FromRecords(",
+    "    Json.Document(",
+    ...indent(binary, "        "),
+    "    )",
+    ")",
   ].join("\n");
+  return fullDefinition ? wrapFullDefinition(expression) : expression;
 }
 
 /**
- * If `text` is a let-query with a `Base64 = "…"` step, return that payload;
- * otherwise return the trimmed original text (whitespace stripped later).
+ * Read an M text literal whose opening `"` is at `openIndex` (`""` escapes).
  * @param {string} text
+ * @param {number} openIndex
+ * @returns {string | null} Unescaped body, or null when unterminated
  */
-export function extractBase64Payload(text) {
-  const trimmed = String(text ?? "").trim();
-  const marker = trimmed.match(/\bBase64\s*=\s*"/i);
-  if (!marker || marker.index === undefined) return trimmed;
-
-  const openIndex = marker.index + marker[0].length - 1;
+function readMTextLiteral(text, openIndex) {
   let i = openIndex + 1;
   let body = "";
-  while (i < trimmed.length) {
-    const ch = trimmed[i];
+  while (i < text.length) {
+    const ch = text[i];
     if (ch === '"') {
-      if (trimmed[i + 1] === '"') {
+      if (text[i + 1] === '"') {
         body += '"';
         i += 2;
         continue;
@@ -427,7 +456,96 @@ export function extractBase64Payload(text) {
     body += ch;
     i += 1;
   }
-  return trimmed;
+  return null;
+}
+
+/**
+ * @param {string} value
+ */
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Find `name = "…"` (plain or `#"quoted"` step name) and return the literal.
+ * @param {string} text
+ * @param {string} name Unquoted step name
+ * @returns {string | null}
+ */
+function findStepTextLiteral(text, name) {
+  const plain = escapeRegExp(name);
+  const quoted = escapeRegExp(name.replace(/"/g, '""'));
+  const pattern = new RegExp(
+    `(?:^|[\\s,(])(?:#"${quoted}"|${plain})\\s*=\\s*"`,
+    /^\w+$/.test(name) ? "i" : ""
+  );
+  const match = text.match(pattern);
+  if (!match || match.index === undefined) return null;
+  return readMTextLiteral(text, match.index + match[0].length - 1);
+}
+
+/**
+ * @typedef {"gzip" | "none" | "deflate"} Base64Compression
+ */
+
+/**
+ * Pull the Base64 payload out of a Power Query query, or return plain text.
+ *
+ * Recognised queries:
+ * - `Binary.FromText("…", …)` with an inline literal
+ * - `Binary.FromText(Step, …)` where `Step = "…"` (plain or `#"quoted"`)
+ * - a `Base64 = "…"` step with no `Binary.FromText` call
+ *
+ * `compression` is read from the query (`Binary.Decompress(…, Compression.X)`);
+ * it is `null` for plain Base64 so the caller's GZip setting applies.
+ *
+ * @param {string} text
+ * @returns {{ payload: string, compression: Base64Compression | null }}
+ */
+export function extractBase64Query(text) {
+  const trimmed = String(text ?? "").trim();
+  /** @type {string | null} */
+  let payload = null;
+  let fromTextCall = false;
+
+  const call = trimmed.match(/\bBinary\.FromText\s*\(\s*/i);
+  if (call && call.index !== undefined) {
+    fromTextCall = true;
+    const argIndex = call.index + call[0].length;
+    if (trimmed[argIndex] === '"') {
+      payload = readMTextLiteral(trimmed, argIndex);
+    } else {
+      const rest = trimmed.slice(argIndex);
+      const quotedRef = rest.match(/^#"((?:[^"]|"")*)"/);
+      const plainRef = rest.match(/^[A-Za-z_][\w.]*/);
+      const ref = quotedRef
+        ? quotedRef[1].replace(/""/g, '"')
+        : plainRef?.[0] ?? null;
+      if (ref) payload = findStepTextLiteral(trimmed, ref);
+    }
+  }
+  if (payload === null) {
+    payload = findStepTextLiteral(trimmed, "Base64");
+  }
+  if (payload === null) return { payload: trimmed, compression: null };
+
+  /** @type {Base64Compression | null} */
+  let compression = null;
+  if (/\bBinary\.Decompress\s*\(/i.test(trimmed)) {
+    if (/\bCompression\.GZip\b/i.test(trimmed)) compression = "gzip";
+    else if (/\bCompression\.Deflate\b/i.test(trimmed)) compression = "deflate";
+  } else if (fromTextCall) {
+    compression = "none";
+  }
+  return { payload, compression };
+}
+
+/**
+ * Payload-only view of {@link extractBase64Query}.
+ * @param {string} text
+ */
+export function extractBase64Payload(text) {
+  return extractBase64Query(text).payload;
 }
 
 /**
@@ -435,7 +553,8 @@ export function extractBase64Payload(text) {
  * Format (default): outer `"` on their own first/last lines, indented JSON body.
  * Compact: single-line `"…"` wrapper.
  * Original: keep `sourceJson` whitespace (falls back to Format when missing).
- * Include parsing: wrap in a `let … in` with JSON + Source (table) steps.
+ * Include parsing: wrap in a bare `Table.FromRecords(Json.Document(…))` expression.
+ * Full definition (with include parsing): `let … in` with JSON + Source steps.
  * Convert quotes (single + include parsing): Text.Replace `'` → `"` before Json.Document.
  *
  * @param {RecordRow[]} records
@@ -444,6 +563,7 @@ export function extractBase64Payload(text) {
  *   formatting?: Formatting,
  *   sourceJson?: string | null,
  *   includeParsing?: boolean,
+ *   fullDefinition?: boolean,
  *   convertQuotes?: boolean,
  * }} [options]
  */
@@ -454,6 +574,7 @@ export function encodeMJsonText(
     formatting = "format",
     sourceJson = null,
     includeParsing = false,
+    fullDefinition = false,
     convertQuotes = true,
   } = {}
 ) {
@@ -484,25 +605,33 @@ export function encodeMJsonText(
   if (!includeParsing) return literal;
   return wrapMJsonWithParsing(literal, {
     convertQuotes: quoteStyle === "single" && convertQuotes,
+    fullDefinition,
   });
 }
 
 /**
- * Wrap an M text literal in a Power Query query that parses it to a table.
+ * Wrap an M text literal in Power Query that parses it to a table.
+ * Bare: `Table.FromRecords(Json.Document("…"))` (literal kept verbatim).
+ * Full definition: `let JSON = "…", Source = … in Source`.
  * @param {string} mJsonLiteral
- * @param {{ convertQuotes?: boolean }} [options]
+ * @param {{ convertQuotes?: boolean, fullDefinition?: boolean }} [options]
  */
 export function wrapMJsonWithParsing(
   mJsonLiteral,
-  { convertQuotes = false } = {}
+  { convertQuotes = false, fullDefinition = false } = {}
 ) {
-  const jsonDocument = convertQuotes
-    ? `Json.Document(Text.Replace(JSON, "'", """"))`
-    : "Json.Document(JSON)";
+  /** @param {string} text */
+  const jsonDocument = (text) =>
+    convertQuotes
+      ? `Json.Document(Text.Replace(${text}, "'", """"))`
+      : `Json.Document(${text})`;
+  if (!fullDefinition) {
+    return `Table.FromRecords(${jsonDocument(mJsonLiteral)})`;
+  }
   return [
     "let",
     `    JSON = ${mJsonLiteral},`,
-    `    Source = Table.FromRecords(${jsonDocument})`,
+    `    Source = Table.FromRecords(${jsonDocument("JSON")})`,
     "in",
     "    Source",
   ].join("\n");
@@ -515,7 +644,9 @@ export function wrapMJsonWithParsing(
  */
 export function extractMJsonLiteral(text) {
   const trimmed = String(text ?? "").trim();
-  const marker = trimmed.match(/\bJSON\s*=\s*"/i);
+  const marker =
+    trimmed.match(/\bJSON\s*=\s*"/i) ??
+    trimmed.match(/\bJson\.Document\s*\(\s*(?:Text\.Replace\s*\(\s*)?"/i);
   if (!marker || marker.index === undefined) return trimmed;
 
   const openIndex = marker.index + marker[0].length - 1;
@@ -577,6 +708,7 @@ export async function parseInput(format, value, { gzip = true } = {}) {
  *   formatting?: Formatting,
  *   sourceJson?: string | null,
  *   includeParsing?: boolean,
+ *   fullDefinition?: boolean,
  *   convertQuotes?: boolean,
  *   gzip?: boolean,
  * }} [options]
@@ -591,6 +723,7 @@ export async function encodeOutput(
     formatting = "format",
     sourceJson = null,
     includeParsing = false,
+    fullDefinition = false,
     convertQuotes = true,
     gzip = true,
   } = {}
@@ -601,7 +734,11 @@ export async function encodeOutput(
   if (format === "base64") {
     return {
       table,
-      text: await encodeBase64Text(records, { gzip, includeParsing }),
+      text: await encodeBase64Text(records, {
+        gzip,
+        includeParsing,
+        fullDefinition,
+      }),
     };
   }
   if (format === "m-json") {
@@ -612,6 +749,7 @@ export async function encodeOutput(
         formatting,
         sourceJson,
         includeParsing,
+        fullDefinition,
         convertQuotes,
       }),
     };
@@ -628,6 +766,7 @@ export async function encodeOutput(
  *   quoteStyle?: QuoteStyle,
  *   formatting?: Formatting,
  *   includeParsing?: boolean,
+ *   fullDefinition?: boolean,
  *   convertQuotes?: boolean,
  *   gzip?: boolean,
  * }} options
@@ -640,6 +779,7 @@ export async function convert({
   quoteStyle = "escaped",
   formatting = "format",
   includeParsing = false,
+  fullDefinition = false,
   convertQuotes = true,
   gzip = true,
 }) {
@@ -665,6 +805,7 @@ export async function convert({
         formatting,
         sourceJson,
         includeParsing,
+        fullDefinition,
         convertQuotes,
         gzip,
       }

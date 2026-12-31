@@ -33,6 +33,7 @@ test("createSelection defaults", () => {
     quoteStyle: "escaped",
     formatting: "format",
     includeParsing: false,
+    fullDefinition: false,
     convertQuotes: true,
     gzip: true,
   });
@@ -164,4 +165,26 @@ test("formatConversionLead covers each format pair wording", () => {
     formatConversionLead({ input: "json", output: "base64" }),
     "Convert JSON records to Base64-encoded JSON."
   );
+});
+
+test("swap exchanges input and output formats", () => {
+  const selection = createSelection({ input: "tabular", output: "m-json" });
+  const state = selection.swap();
+  assert.equal(state.input, "m-json");
+  assert.equal(state.output, "tabular");
+  assert.equal(selection.showMJsonOptions(), false);
+  selection.swap();
+  assert.deepEqual(
+    [selection.get().input, selection.get().output],
+    ["tabular", "m-json"]
+  );
+});
+
+test("fullDefinition defaults off and only shows with include parsing", () => {
+  const selection = createSelection({ input: "tabular", output: "base64" });
+  assert.equal(selection.get().fullDefinition, false);
+  assert.equal(selection.showFullDefinition(), false);
+  selection.setIncludeParsing(true);
+  assert.equal(selection.showFullDefinition(), true);
+  assert.equal(selection.setFullDefinition(true).fullDefinition, true);
 });

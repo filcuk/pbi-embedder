@@ -30,6 +30,7 @@ import {
 } from "./tools/convert.js";
 import { renderOutputTable } from "./tools/output-table.js";
 import {
+  initToolingStorage,
   loadPersistedTooling,
   savePersistedTooling,
 } from "./tools/persist.js";
@@ -38,6 +39,7 @@ initShell({
   headingLinks: false,
   pageNav: false,
 });
+initToolingStorage();
 
 initAboutDialog({
   dialogEl: document.getElementById("about-dialog"),
@@ -171,6 +173,7 @@ function syncChrome() {
   setHidden(structureRow, !selection.showIncludeParsing());
   setHidden(gzipRow, !selection.showGzip());
   convertQuotesToggleApi?.setDisabled(!selection.showConvertQuotes());
+  fullDefinitionToggleApi?.setDisabled(!selection.showFullDefinition());
   if (singleQuoteWarning) {
     if (showMJsonOptions && state.quoteStyle === "single") {
       const converting =
@@ -303,6 +306,7 @@ async function loadSampleIntoInput() {
         quoteStyle: state.quoteStyle,
         formatting: state.formatting,
         includeParsing: state.includeParsing,
+        fullDefinition: state.fullDefinition,
         convertQuotes: state.convertQuotes,
       })
     );
@@ -431,6 +435,7 @@ async function runConvert() {
     quoteStyle: state.quoteStyle,
     formatting: state.formatting,
     includeParsing: state.includeParsing,
+    fullDefinition: state.fullDefinition,
     convertQuotes: state.convertQuotes,
     gzip: state.gzip,
   });
@@ -543,6 +548,60 @@ const inputFormatApi = initSegmentedControl(
   }
 );
 
+/**
+ * Current output payload, or null when there is nothing to carry over
+ * (empty output or a failed convert).
+ * @returns {import("./tools/convert.js").TableData | string | null}
+ */
+function readOutputValue() {
+  const { output } = selection.get();
+  if (output === "tabular") {
+    return lastOutputTable?.columns?.length ? lastOutputTable : null;
+  }
+  const api =
+    output === "json"
+      ? outputJsonApi
+      : output === "base64"
+        ? outputBase64Api
+        : outputMJsonApi;
+  const text = api?.getSource() ?? "";
+  return text.trim() ? text : null;
+}
+
+/**
+ * Swap input and output: the current output becomes the new input, so e.g.
+ * Tabular → M-JSON followed by swap opens that M-JSON for editing.
+ * With an empty output only the formats swap (the stored input is kept).
+ */
+function swapFormats() {
+  const carried = readOutputValue();
+  const state = selection.swap();
+  if (carried !== null) {
+    writeInputValue(
+      state.input,
+      typeof carried === "string"
+        ? carried
+        : {
+            columns: carried.columns.map((column) => ({ ...column })),
+            rows: carried.rows.map((row) => ({
+              ...row,
+              cells: { ...(row.cells ?? {}) },
+            })),
+          }
+    );
+  }
+  inputFormatApi?.selectValue(state.input, { emit: false });
+  // Enable the new output segment before selecting it (see input onChange).
+  syncOutputAvailability(state.input);
+  outputFormatApi?.selectValue(state.output, { emit: false });
+  syncChrome();
+  scheduleConvert();
+}
+
+document
+  .getElementById("swap-formats-btn")
+  ?.addEventListener("click", swapFormats);
+
 const quoteStyleApi = initSegmentedControl(
   document.getElementById("quote-style-control"),
   {
@@ -575,6 +634,17 @@ const includeParsingToggleApi = initToggle(
       if (source === "init" || isRestoring) return;
       selection.setIncludeParsing(checked);
       syncChrome();
+      scheduleConvert();
+    },
+  }
+);
+
+const fullDefinitionToggleApi = initToggle(
+  document.getElementById("full-definition-toggle"),
+  {
+    onChange: ({ checked, source }) => {
+      if (source === "init" || isRestoring) return;
+      selection.setFullDefinition(checked);
       scheduleConvert();
     },
   }
@@ -677,6 +747,7 @@ try {
   quoteStyleApi?.selectValue(state.quoteStyle, { emit: false });
   formattingApi?.selectValue(state.formatting, { emit: false });
   includeParsingToggleApi?.setChecked(state.includeParsing);
+  fullDefinitionToggleApi?.setChecked(state.fullDefinition);
   convertQuotesToggleApi?.setChecked(state.convertQuotes);
   gzipToggleApi?.setChecked(state.gzip);
 

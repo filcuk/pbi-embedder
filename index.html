@@ -143,6 +143,16 @@
             />
           </div>
 
+          <button
+            type="button"
+            class="btn btn-icon"
+            id="swap-formats-btn"
+            aria-label="Swap input and output"
+            data-tooltip="Swap input and output (e.g. edit the output as input)"
+            data-icon="swap"
+            data-icon-class="btn-icon-svg"
+          ></button>
+
           <div
             class="segmented-control"
             id="output-format-control"
@@ -464,7 +474,7 @@
                       role="switch"
                       aria-checked="true"
                       aria-labelledby="structure-label"
-                      data-tooltip="Add let…in block with table parser"
+                      data-tooltip="Wrap with a Power Query table parser"
                     >
                       <span class="toggle-track" aria-hidden="true">
                         <span class="toggle-thumb">
@@ -482,6 +492,36 @@
                       class="toggle-value"
                       name="include-parsing"
                       value="true"
+                    />
+                  </div>
+                  <div
+                    class="toggle"
+                    id="full-definition-toggle"
+                    data-toggle-default="false"
+                  >
+                    <button
+                      type="button"
+                      class="toggle-btn"
+                      role="switch"
+                      aria-checked="false"
+                      data-tooltip="Paste-ready query: wrap the parser in let … in"
+                    >
+                      <span class="toggle-track" aria-hidden="true">
+                        <span class="toggle-thumb">
+                          <span
+                            data-icon="check"
+                            data-icon-class="toggle-thumb-icon toggle-thumb-icon--on"
+                            aria-hidden="true"
+                          ></span>
+                        </span>
+                      </span>
+                      <span class="toggle-label">Full definition</span>
+                    </button>
+                    <input
+                      type="hidden"
+                      class="toggle-value"
+                      name="full-definition"
+                      value="false"
                     />
                   </div>
                 </div>
@@ -622,9 +662,9 @@
             class="modal-close"
             aria-label="Close"
             data-dialog-close
-          >
-            ×
-          </button>
+            data-icon="clear"
+            data-icon-class="modal-close-icon"
+          ></button>
         </div>
         <div class="modal-body">
           <p>
@@ -671,9 +711,9 @@
             class="modal-close"
             aria-label="Close"
             data-dialog-close
-          >
-            ×
-          </button>
+            data-icon="clear"
+            data-icon-class="modal-close-icon"
+          ></button>
         </div>
         <div class="modal-body">
           <p>Loading the sample will overwrite your current input.</p>

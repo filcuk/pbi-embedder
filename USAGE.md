@@ -200,7 +200,7 @@ Forks created before lock/versioning lack `framework.lock.json`, the sync script
 
 | Copy | Purpose |
 | ---- | ------- |
-| `.cursor/skills/` and `.cursor/rules/` | Agent playbooks and framework rules (later refreshed by sync) |
+| `.cursor/skills/` and `.claude/rules/` | Agent playbooks and framework rules (later refreshed by sync) |
 | `scripts/sync-framework.mjs`, `scripts/verify-framework.mjs`, `scripts/lib/` | Sync / verify tooling |
 | `scripts/generate-framework-manifest.mjs` (optional on forks) | Only needed if you regenerate manifests locally |
 
@@ -272,7 +272,7 @@ Fork pin for what to install:
 | Field | Meaning |
 | ----- | ------- |
 | `components` | Catalogue ids to install, or `["*"]` for the full set. Always-on shell pieces are added automatically. |
-| `skills` | Agent skill ids to install (`["*"]` default when omitted on schema v2). Support `-id` exclusions (e.g. `["*", "-release-framework"]`). Rules under `.cursor/rules/` always sync when any skill is selected. |
+| `skills` | Agent skill ids to install (`["*"]` default when omitted on schema v2). Support `-id` exclusions (e.g. `["*", "-release-framework"]`). Rules under `.claude/rules/` always sync when any skill is selected. |
 | `source` | GitHub `owner/repo` used by `--version` fetch |
 | `frameworkVersion` | Target framework SemVer (without the `v` prefix) |
 

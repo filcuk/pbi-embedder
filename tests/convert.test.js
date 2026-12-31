@@ -12,6 +12,7 @@ import {
   tableToRecords,
   unescapeMTextBody,
   unwrapQuotedPayload,
+  extractBase64Query,
 } from "../app/tools/convert.js";
 
 const SAMPLE_RECORDS = [
@@ -135,11 +136,31 @@ test("parseMJsonText accepts single-quote and escaped forms", () => {
   ]);
 });
 
-test("encodeMJsonText include parsing wraps let query", () => {
+test("encodeMJsonText include parsing emits a bare expression", () => {
+  const escaped = encodeMJsonText([{ Name: "Alice" }], {
+    formatting: "compact",
+    includeParsing: true,
+  });
+  assert.equal(escaped, `Table.FromRecords(Json.Document("[{""Name"":""Alice""}]"))`);
+  const single = encodeMJsonText([{ Name: "Alice" }], {
+    quoteStyle: "single",
+    formatting: "compact",
+    includeParsing: true,
+  });
+  assert.equal(
+    single,
+    `Table.FromRecords(Json.Document(Text.Replace("[{'Name':'Alice'}]", "'", """")))`
+  );
+  assert.deepEqual(parseMJsonText(escaped), [{ Name: "Alice" }]);
+  assert.deepEqual(parseMJsonText(single), [{ Name: "Alice" }]);
+});
+
+test("encodeMJsonText full definition wraps let query", () => {
   const encoded = encodeMJsonText([{ Name: "Alice" }], {
     quoteStyle: "single",
     formatting: "compact",
     includeParsing: true,
+    fullDefinition: true,
   });
   assert.equal(
     encoded,
@@ -158,6 +179,7 @@ test("encodeMJsonText include parsing can skip quote conversion", () => {
     quoteStyle: "single",
     formatting: "compact",
     includeParsing: true,
+    fullDefinition: true,
     convertQuotes: false,
   });
   assert.equal(
@@ -183,10 +205,11 @@ test("parseMJsonText accepts pretty wrapped forms", () => {
   assert.deepEqual(parseMJsonText(prettyEscaped), [{ Name: "Alice" }]);
 });
 
-test("parseMJsonText accepts include-parsing let query", () => {
+test("parseMJsonText accepts full-definition let query", () => {
   const query = encodeMJsonText([{ Name: "Alice", Age: 30 }], {
     quoteStyle: "escaped",
     includeParsing: true,
+    fullDefinition: true,
   });
   assert.deepEqual(parseMJsonText(query), [{ Name: "Alice", Age: 30 }]);
 });
@@ -442,7 +465,7 @@ test("encodeMJsonText escaped includeParsing has no Text.Replace", () => {
     formatting: "compact",
     includeParsing: true,
   });
-  assert.match(encoded, /Json\.Document\(JSON\)/);
+  assert.match(encoded, /^Table\.FromRecords\(Json\.Document\("/);
   assert.doesNotMatch(encoded, /Text\.Replace/);
 });
 test("encodeBase64Text / parseBase64Text round-trip with gzip", async () => {
@@ -532,16 +555,26 @@ test("parseBase64Text rejects empty input", async () => {
   await assert.rejects(() => parseBase64Text("   ", { gzip: false }), /empty/);
 });
 
-test("encodeBase64Text include parsing wraps let query with gzip", async () => {
+test("encodeBase64Text include parsing wraps a single expression with gzip", async () => {
   const encoded = await encodeBase64Text([{ Name: "Alice" }], {
     gzip: true,
     includeParsing: true,
   });
-  assert.match(encoded, /^let\n/);
-  assert.match(encoded, /Base64 = "/);
-  assert.match(encoded, /Binary\.Decompress\(/);
-  assert.match(encoded, /Compression\.GZip/);
-  assert.match(encoded, /Table\.FromRecords\(Json\.Document\(JSON\)\)/);
+  const payload = await encodeBase64Text([{ Name: "Alice" }], { gzip: true });
+  assert.doesNotMatch(encoded, /\blet\b/);
+  assert.equal(
+    encoded,
+    [
+      "Table.FromRecords(",
+      "    Json.Document(",
+      "        Binary.Decompress(",
+      `            Binary.FromText("${payload}", BinaryEncoding.Base64),`,
+      "            Compression.GZip",
+      "        )",
+      "    )",
+      ")",
+    ].join("\n")
+  );
   assert.deepEqual(await parseBase64Text(encoded, { gzip: true }), [
     { Name: "Alice" },
   ]);
@@ -552,9 +585,94 @@ test("encodeBase64Text include parsing without gzip skips decompress", async () 
     gzip: false,
     includeParsing: true,
   });
-  assert.match(encoded, /Binary\.FromText\(Base64, BinaryEncoding\.Base64\)/);
+  assert.match(
+    encoded,
+    /^Table\.FromRecords\(\n {4}Json\.Document\(\n {8}Binary\.FromText\("[^"]+", BinaryEncoding\.Base64\)\n {4}\)\n\)$/
+  );
   assert.doesNotMatch(encoded, /Binary\.Decompress/);
   assert.deepEqual(await parseBase64Text(encoded, { gzip: false }), [
     { Name: "Alice" },
   ]);
+});
+
+test("parseBase64Text reads compression from the query, not the toggle", async () => {
+  const gz = await encodeBase64Text([{ A: 1 }], { gzip: true, includeParsing: true });
+  const plain = await encodeBase64Text([{ A: 1 }], { gzip: false, includeParsing: true });
+  assert.deepEqual(await parseBase64Text(gz, { gzip: false }), [{ A: 1 }]);
+  assert.deepEqual(await parseBase64Text(plain, { gzip: true }), [{ A: 1 }]);
+});
+
+test("parseBase64Text accepts renamed and #quoted payload steps", async () => {
+  const payload = await encodeBase64Text([{ A: 1 }], { gzip: true });
+  const renamed = [
+    "let",
+    `    Payload = "${payload}",`,
+    "    Bin = Binary.Decompress(Binary.FromText(Payload, BinaryEncoding.Base64), Compression.GZip),",
+    "    Source = Table.FromRecords(Json.Document(Bin))",
+    "in",
+    "    Source",
+  ].join("\n");
+  assert.deepEqual(await parseBase64Text(renamed, { gzip: false }), [{ A: 1 }]);
+
+  const quoted = renamed
+    .replace("Payload = ", '#"My data" = ')
+    .replace("FromText(Payload", 'FromText(#"My data"');
+  assert.deepEqual(await parseBase64Text(quoted, { gzip: false }), [{ A: 1 }]);
+});
+
+test("parseBase64Text accepts an inline Binary.FromText literal", async () => {
+  const payload = await encodeBase64Text([{ A: 1 }], { gzip: false });
+  const query = `let Source = Table.FromRecords(Json.Document(Binary.FromText("${payload}", BinaryEncoding.Base64))) in Source`;
+  assert.deepEqual(await parseBase64Text(query, { gzip: true }), [{ A: 1 }]);
+});
+
+test("parseBase64Text rejects Deflate-compressed queries with a clear error", async () => {
+  const query = 'let S = Json.Document(Binary.Decompress(Binary.FromText("AAAA", BinaryEncoding.Base64), Compression.Deflate)) in S';
+  await assert.rejects(() => parseBase64Text(query), /Deflate/);
+});
+
+test("extractBase64Query leaves plain Base64 to the caller's gzip setting", () => {
+  assert.deepEqual(extractBase64Query("  W10=  "), {
+    payload: "W10=",
+    compression: null,
+  });
+  assert.deepEqual(extractBase64Query('let Base64 = "W10=" in Base64'), {
+    payload: "W10=",
+    compression: null,
+  });
+});
+
+test("encodeBase64Text full definition wraps the expression in let … in", async () => {
+  const payload = await encodeBase64Text([{ A: 1 }], { gzip: false });
+  const encoded = await encodeBase64Text([{ A: 1 }], {
+    gzip: false,
+    includeParsing: true,
+    fullDefinition: true,
+  });
+  assert.equal(
+    encoded,
+    [
+      "let",
+      "    Source = Table.FromRecords(",
+      "        Json.Document(",
+      `            Binary.FromText("${payload}", BinaryEncoding.Base64)`,
+      "        )",
+      "    )",
+      "in",
+      "    Source",
+    ].join("\n")
+  );
+  assert.deepEqual(await parseBase64Text(encoded, { gzip: true }), [{ A: 1 }]);
+});
+
+test("full definition is ignored without include parsing", async () => {
+  assert.equal(
+    encodeMJsonText([{ A: 1 }], { formatting: "compact", fullDefinition: true }),
+    `"[{""A"":1}]"`
+  );
+  const plain = await encodeBase64Text([{ A: 1 }], { gzip: false });
+  assert.equal(
+    await encodeBase64Text([{ A: 1 }], { gzip: false, fullDefinition: true }),
+    plain
+  );
 });
