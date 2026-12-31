@@ -37,7 +37,7 @@ import {
 
 initShell({
   headingLinks: false,
-  pageNav: false,
+  pageNav: {},
 });
 initToolingStorage();
 
