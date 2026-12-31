@@ -1,10 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  LEGACY_TOOLING_STORAGE_KEY,
   TOOLING_STORAGE_KEY,
+  initToolingStorage,
   loadPersistedTooling,
   savePersistedTooling,
 } from "../app/tools/persist.js";
+import {
+  getAppStorage,
+  setAppStorageEnabled,
+} from "../app/utils/app-storage.js";
+
+const STORAGE_ID = "test";
 
 /**
  * @returns {{
@@ -58,6 +66,7 @@ function createMemoryLocalStorage() {
 test("save and load round-trip selection and inputs", () => {
   const memory = createMemoryLocalStorage();
   memory.install();
+  initToolingStorage({ storageId: STORAGE_ID });
   try {
     const selection = {
       family: /** @type {const} */ ("m"),
@@ -100,6 +109,7 @@ test("save and load round-trip selection and inputs", () => {
 test("load returns null when storage is empty", () => {
   const memory = createMemoryLocalStorage();
   memory.install();
+  initToolingStorage({ storageId: STORAGE_ID });
   try {
     assert.equal(loadPersistedTooling(), null);
   } finally {
@@ -112,9 +122,10 @@ test("load rejects wrong storage version", () => {
   memory.install();
   try {
     memory.store.set(
-      TOOLING_STORAGE_KEY,
+      LEGACY_TOOLING_STORAGE_KEY,
       JSON.stringify({ v: 999, selection: { family: "m" }, inputs: {} })
     );
+    initToolingStorage({ storageId: STORAGE_ID });
     assert.equal(loadPersistedTooling(), null);
   } finally {
     memory.restore();
@@ -126,7 +137,7 @@ test("load ignores bad tabular shape and unknown selection fields", () => {
   memory.install();
   try {
     memory.store.set(
-      TOOLING_STORAGE_KEY,
+      LEGACY_TOOLING_STORAGE_KEY,
       JSON.stringify({
         v: 1,
         selection: {
@@ -145,6 +156,7 @@ test("load ignores bad tabular shape and unknown selection fields", () => {
         },
       })
     );
+    initToolingStorage({ storageId: STORAGE_ID });
     const loaded = loadPersistedTooling();
     assert.ok(loaded);
     assert.deepEqual(loaded.selection, { input: "json" });
@@ -159,7 +171,7 @@ test("load accepts gzip and base64", () => {
   memory.install();
   try {
     memory.store.set(
-      TOOLING_STORAGE_KEY,
+      LEGACY_TOOLING_STORAGE_KEY,
       JSON.stringify({
         v: 1,
         selection: {
@@ -172,6 +184,7 @@ test("load accepts gzip and base64", () => {
         },
       })
     );
+    initToolingStorage({ storageId: STORAGE_ID });
     const loaded = loadPersistedTooling();
     assert.ok(loaded);
     assert.deepEqual(loaded.selection, {
@@ -190,7 +203,7 @@ test("load migrates legacy compact boolean to formatting", () => {
   memory.install();
   try {
     memory.store.set(
-      TOOLING_STORAGE_KEY,
+      LEGACY_TOOLING_STORAGE_KEY,
       JSON.stringify({
         v: 1,
         selection: {
@@ -199,6 +212,7 @@ test("load migrates legacy compact boolean to formatting", () => {
         inputs: {},
       })
     );
+    initToolingStorage({ storageId: STORAGE_ID });
     const loaded = loadPersistedTooling();
     assert.ok(loaded);
     assert.deepEqual(loaded.selection, { formatting: "compact" });
@@ -218,6 +232,7 @@ test("load returns null when getItem throws", () => {
       setItem() {},
     },
   });
+  initToolingStorage({ storageId: STORAGE_ID });
   try {
     assert.equal(loadPersistedTooling(), null);
   } finally {
@@ -246,6 +261,7 @@ test("save swallows setItem failures", () => {
       },
     },
   });
+  initToolingStorage({ storageId: STORAGE_ID });
   try {
     assert.doesNotThrow(() =>
       savePersistedTooling({
@@ -272,5 +288,84 @@ test("save swallows setItem failures", () => {
         value: previous,
       });
     }
+  }
+});
+
+const SELECTION = Object.freeze({
+  family: /** @type {const} */ ("m"),
+  input: /** @type {const} */ ("json"),
+  output: /** @type {const} */ ("base64"),
+  quoteStyle: /** @type {const} */ ("escaped"),
+  formatting: /** @type {const} */ ("format"),
+  includeParsing: true,
+  convertQuotes: true,
+  gzip: true,
+});
+
+test("legacy key migrates into the app-storage bag and is removed", () => {
+  const memory = createMemoryLocalStorage();
+  memory.install();
+  try {
+    memory.store.set(
+      LEGACY_TOOLING_STORAGE_KEY,
+      JSON.stringify({ v: 1, selection: { input: "json" }, inputs: { json: "[]" } })
+    );
+    initToolingStorage({ storageId: STORAGE_ID });
+    assert.equal(memory.store.has(LEGACY_TOOLING_STORAGE_KEY), false);
+    assert.ok(memory.store.has(`sma1:${STORAGE_ID}:data`));
+    assert.equal(loadPersistedTooling()?.inputs.json, "[]");
+  } finally {
+    memory.restore();
+  }
+});
+
+test("existing app-storage entry wins over legacy key", () => {
+  const memory = createMemoryLocalStorage();
+  memory.install();
+  try {
+    initToolingStorage({ storageId: STORAGE_ID });
+    savePersistedTooling({ selection: { ...SELECTION }, inputs: { json: "new" } });
+    memory.store.set(
+      LEGACY_TOOLING_STORAGE_KEY,
+      JSON.stringify({ v: 1, selection: {}, inputs: { json: "old" } })
+    );
+    initToolingStorage({ storageId: STORAGE_ID });
+    assert.equal(memory.store.has(LEGACY_TOOLING_STORAGE_KEY), false);
+    assert.equal(loadPersistedTooling()?.inputs.json, "new");
+  } finally {
+    memory.restore();
+  }
+});
+
+test("disabled storage drops legacy key and does not persist", () => {
+  const memory = createMemoryLocalStorage();
+  memory.install();
+  try {
+    initToolingStorage({ storageId: STORAGE_ID });
+    setAppStorageEnabled(false);
+    memory.store.set(
+      LEGACY_TOOLING_STORAGE_KEY,
+      JSON.stringify({ v: 1, selection: {}, inputs: { json: "old" } })
+    );
+    initToolingStorage({ storageId: STORAGE_ID });
+    assert.equal(memory.store.has(LEGACY_TOOLING_STORAGE_KEY), false);
+    savePersistedTooling({ selection: { ...SELECTION }, inputs: { json: "x" } });
+    assert.equal(loadPersistedTooling(), null);
+  } finally {
+    memory.restore();
+  }
+});
+
+test("inputs above the framework 512 KB default still persist", () => {
+  const memory = createMemoryLocalStorage();
+  memory.install();
+  try {
+    initToolingStorage({ storageId: STORAGE_ID });
+    const base64 = "A".repeat(1024 * 1024);
+    savePersistedTooling({ selection: { ...SELECTION }, inputs: { base64 } });
+    assert.equal(loadPersistedTooling()?.inputs.base64, base64);
+    assert.ok(getAppStorage(TOOLING_STORAGE_KEY));
+  } finally {
+    memory.restore();
   }
 });

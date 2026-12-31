@@ -30,6 +30,7 @@ import {
 } from "./tools/convert.js";
 import { renderOutputTable } from "./tools/output-table.js";
 import {
+  initToolingStorage,
   loadPersistedTooling,
   savePersistedTooling,
 } from "./tools/persist.js";
@@ -38,6 +39,7 @@ initShell({
   headingLinks: false,
   pageNav: false,
 });
+initToolingStorage();
 
 initAboutDialog({
   dialogEl: document.getElementById("about-dialog"),
