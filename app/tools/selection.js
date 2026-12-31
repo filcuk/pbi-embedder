@@ -15,6 +15,7 @@
  *   quoteStyle: QuoteStyle,
  *   formatting: Formatting,
  *   includeParsing: boolean,
+ *   fullDefinition: boolean,
  *   convertQuotes: boolean,
  *   gzip: boolean,
  * }} ToolSelection
@@ -123,6 +124,7 @@ export function formatConversionLead({ input, output }) {
  *   setQuoteStyle: (quoteStyle: QuoteStyle) => ToolSelection,
  *   setFormatting: (formatting: Formatting) => ToolSelection,
  *   setIncludeParsing: (includeParsing: boolean) => ToolSelection,
+ *   setFullDefinition: (fullDefinition: boolean) => ToolSelection,
  *   setConvertQuotes: (convertQuotes: boolean) => ToolSelection,
  *   setGzip: (gzip: boolean) => ToolSelection,
  *   heading: () => string,
@@ -132,6 +134,7 @@ export function formatConversionLead({ input, output }) {
  *   showIncludeParsing: () => boolean,
  *   showGzip: () => boolean,
  *   showConvertQuotes: () => boolean,
+ *   showFullDefinition: () => boolean,
  * }}
  */
 export function createSelection(initial = {}) {
@@ -150,6 +153,7 @@ export function createSelection(initial = {}) {
   /** @type {Formatting} */
   let formatting = resolveFormatting(initial);
   let includeParsing = Boolean(initial.includeParsing);
+  let fullDefinition = Boolean(initial.fullDefinition);
   let convertQuotes =
     initial.convertQuotes === undefined ? true : Boolean(initial.convertQuotes);
   let gzip = initial.gzip === undefined ? true : Boolean(initial.gzip);
@@ -167,6 +171,7 @@ export function createSelection(initial = {}) {
       quoteStyle,
       formatting,
       includeParsing,
+      fullDefinition,
       convertQuotes,
       gzip,
     };
@@ -207,6 +212,10 @@ export function createSelection(initial = {}) {
       includeParsing = Boolean(next);
       return snapshot();
     },
+    setFullDefinition(next) {
+      fullDefinition = Boolean(next);
+      return snapshot();
+    },
     setConvertQuotes(next) {
       convertQuotes = Boolean(next);
       return snapshot();
@@ -235,6 +244,10 @@ export function createSelection(initial = {}) {
     },
     showConvertQuotes() {
       return quoteStyle === "single" && includeParsing;
+    },
+    /** Full definition only applies on top of include parsing. */
+    showFullDefinition() {
+      return includeParsing;
     },
   };
 }

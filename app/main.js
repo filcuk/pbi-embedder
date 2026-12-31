@@ -173,6 +173,7 @@ function syncChrome() {
   setHidden(structureRow, !selection.showIncludeParsing());
   setHidden(gzipRow, !selection.showGzip());
   convertQuotesToggleApi?.setDisabled(!selection.showConvertQuotes());
+  fullDefinitionToggleApi?.setDisabled(!selection.showFullDefinition());
   if (singleQuoteWarning) {
     if (showMJsonOptions && state.quoteStyle === "single") {
       const converting =
@@ -305,6 +306,7 @@ async function loadSampleIntoInput() {
         quoteStyle: state.quoteStyle,
         formatting: state.formatting,
         includeParsing: state.includeParsing,
+        fullDefinition: state.fullDefinition,
         convertQuotes: state.convertQuotes,
       })
     );
@@ -433,6 +435,7 @@ async function runConvert() {
     quoteStyle: state.quoteStyle,
     formatting: state.formatting,
     includeParsing: state.includeParsing,
+    fullDefinition: state.fullDefinition,
     convertQuotes: state.convertQuotes,
     gzip: state.gzip,
   });
@@ -636,6 +639,17 @@ const includeParsingToggleApi = initToggle(
   }
 );
 
+const fullDefinitionToggleApi = initToggle(
+  document.getElementById("full-definition-toggle"),
+  {
+    onChange: ({ checked, source }) => {
+      if (source === "init" || isRestoring) return;
+      selection.setFullDefinition(checked);
+      scheduleConvert();
+    },
+  }
+);
+
 const convertQuotesToggleApi = initToggle(
   document.getElementById("convert-quotes-toggle"),
   {
@@ -733,6 +747,7 @@ try {
   quoteStyleApi?.selectValue(state.quoteStyle, { emit: false });
   formattingApi?.selectValue(state.formatting, { emit: false });
   includeParsingToggleApi?.setChecked(state.includeParsing);
+  fullDefinitionToggleApi?.setChecked(state.fullDefinition);
   convertQuotesToggleApi?.setChecked(state.convertQuotes);
   gzipToggleApi?.setChecked(state.gzip);
 

@@ -129,6 +129,9 @@ function normalizePersisted(raw) {
   if (typeof sel.includeParsing === "boolean") {
     selection.includeParsing = sel.includeParsing;
   }
+  if (typeof sel.fullDefinition === "boolean") {
+    selection.fullDefinition = sel.fullDefinition;
+  }
   if (typeof sel.convertQuotes === "boolean") {
     selection.convertQuotes = sel.convertQuotes;
   }

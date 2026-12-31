@@ -33,6 +33,7 @@ test("createSelection defaults", () => {
     quoteStyle: "escaped",
     formatting: "format",
     includeParsing: false,
+    fullDefinition: false,
     convertQuotes: true,
     gzip: true,
   });
@@ -177,4 +178,13 @@ test("swap exchanges input and output formats", () => {
     [selection.get().input, selection.get().output],
     ["tabular", "m-json"]
   );
+});
+
+test("fullDefinition defaults off and only shows with include parsing", () => {
+  const selection = createSelection({ input: "tabular", output: "base64" });
+  assert.equal(selection.get().fullDefinition, false);
+  assert.equal(selection.showFullDefinition(), false);
+  selection.setIncludeParsing(true);
+  assert.equal(selection.showFullDefinition(), true);
+  assert.equal(selection.setFullDefinition(true).fullDefinition, true);
 });
