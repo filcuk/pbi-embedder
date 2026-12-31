@@ -370,7 +370,7 @@ export async function parseBase64Text(text, { gzip = true } = {}) {
 
 /**
  * Encode records as Base64 (optionally GZip-compressed) compact JSON.
- * Include parsing: wrap in a `let … in` that decodes Base64 (and GZip) to a table.
+ * Include parsing: wrap in a single `Table.FromRecords(Json.Document(…))` expression.
  * @param {RecordRow[]} records
  * @param {{ gzip?: boolean, includeParsing?: boolean }} [options]
  * @returns {Promise<string>}
@@ -389,23 +389,29 @@ export async function encodeBase64Text(
 }
 
 /**
- * Wrap a Base64 payload in a Power Query query that parses it to a table.
+ * Wrap a Base64 payload in a single Power Query expression that parses it to
+ * a table (bare nested calls, no `let … in`, matching pbi-tabulator's
+ * `Binary.FromText` dialect).
  * @param {string} base64Text
  * @param {{ gzip?: boolean }} [options]
  */
 export function wrapBase64WithParsing(base64Text, { gzip = true } = {}) {
-  const literal = `"${escapeMTextBody(base64Text)}"`;
-  const bytesStep = gzip
-    ? "Binary.Decompress(Binary.FromText(Base64, BinaryEncoding.Base64), Compression.GZip)"
-    : "Binary.FromText(Base64, BinaryEncoding.Base64)";
+  const fromText = `Binary.FromText("${escapeMTextBody(base64Text)}", BinaryEncoding.Base64)`;
+  const binary = gzip
+    ? [
+        "Binary.Decompress(",
+        `    ${fromText},`,
+        "    Compression.GZip",
+        ")",
+      ]
+    : [fromText];
+  const indent = (lines, pad) => lines.map((line) => `${pad}${line}`);
   return [
-    "let",
-    `    Base64 = ${literal},`,
-    `    Binary = ${bytesStep},`,
-    "    JSON = Text.FromBinary(Binary),",
-    "    Source = Table.FromRecords(Json.Document(JSON))",
-    "in",
-    "    Source",
+    "Table.FromRecords(",
+    "    Json.Document(",
+    ...indent(binary, "        "),
+    "    )",
+    ")",
   ].join("\n");
 }
 

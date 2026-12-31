@@ -533,16 +533,26 @@ test("parseBase64Text rejects empty input", async () => {
   await assert.rejects(() => parseBase64Text("   ", { gzip: false }), /empty/);
 });
 
-test("encodeBase64Text include parsing wraps let query with gzip", async () => {
+test("encodeBase64Text include parsing wraps a single expression with gzip", async () => {
   const encoded = await encodeBase64Text([{ Name: "Alice" }], {
     gzip: true,
     includeParsing: true,
   });
-  assert.match(encoded, /^let\n/);
-  assert.match(encoded, /Base64 = "/);
-  assert.match(encoded, /Binary\.Decompress\(/);
-  assert.match(encoded, /Compression\.GZip/);
-  assert.match(encoded, /Table\.FromRecords\(Json\.Document\(JSON\)\)/);
+  const payload = await encodeBase64Text([{ Name: "Alice" }], { gzip: true });
+  assert.doesNotMatch(encoded, /\blet\b/);
+  assert.equal(
+    encoded,
+    [
+      "Table.FromRecords(",
+      "    Json.Document(",
+      "        Binary.Decompress(",
+      `            Binary.FromText("${payload}", BinaryEncoding.Base64),`,
+      "            Compression.GZip",
+      "        )",
+      "    )",
+      ")",
+    ].join("\n")
+  );
   assert.deepEqual(await parseBase64Text(encoded, { gzip: true }), [
     { Name: "Alice" },
   ]);
@@ -553,7 +563,10 @@ test("encodeBase64Text include parsing without gzip skips decompress", async () 
     gzip: false,
     includeParsing: true,
   });
-  assert.match(encoded, /Binary\.FromText\(Base64, BinaryEncoding\.Base64\)/);
+  assert.match(
+    encoded,
+    /^Table\.FromRecords\(\n {4}Json\.Document\(\n {8}Binary\.FromText\("[^"]+", BinaryEncoding\.Base64\)\n {4}\)\n\)$/
+  );
   assert.doesNotMatch(encoded, /Binary\.Decompress/);
   assert.deepEqual(await parseBase64Text(encoded, { gzip: false }), [
     { Name: "Alice" },
