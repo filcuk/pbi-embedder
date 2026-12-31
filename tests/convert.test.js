@@ -12,6 +12,7 @@ import {
   tableToRecords,
   unescapeMTextBody,
   unwrapQuotedPayload,
+  extractBase64Query,
 } from "../app/tools/convert.js";
 
 const SAMPLE_RECORDS = [
@@ -557,4 +558,51 @@ test("encodeBase64Text include parsing without gzip skips decompress", async () 
   assert.deepEqual(await parseBase64Text(encoded, { gzip: false }), [
     { Name: "Alice" },
   ]);
+});
+
+test("parseBase64Text reads compression from the query, not the toggle", async () => {
+  const gz = await encodeBase64Text([{ A: 1 }], { gzip: true, includeParsing: true });
+  const plain = await encodeBase64Text([{ A: 1 }], { gzip: false, includeParsing: true });
+  assert.deepEqual(await parseBase64Text(gz, { gzip: false }), [{ A: 1 }]);
+  assert.deepEqual(await parseBase64Text(plain, { gzip: true }), [{ A: 1 }]);
+});
+
+test("parseBase64Text accepts renamed and #quoted payload steps", async () => {
+  const payload = await encodeBase64Text([{ A: 1 }], { gzip: true });
+  const renamed = [
+    "let",
+    `    Payload = "${payload}",`,
+    "    Bin = Binary.Decompress(Binary.FromText(Payload, BinaryEncoding.Base64), Compression.GZip),",
+    "    Source = Table.FromRecords(Json.Document(Bin))",
+    "in",
+    "    Source",
+  ].join("\n");
+  assert.deepEqual(await parseBase64Text(renamed, { gzip: false }), [{ A: 1 }]);
+
+  const quoted = renamed
+    .replace("Payload = ", '#"My data" = ')
+    .replace("FromText(Payload", 'FromText(#"My data"');
+  assert.deepEqual(await parseBase64Text(quoted, { gzip: false }), [{ A: 1 }]);
+});
+
+test("parseBase64Text accepts an inline Binary.FromText literal", async () => {
+  const payload = await encodeBase64Text([{ A: 1 }], { gzip: false });
+  const query = `let Source = Table.FromRecords(Json.Document(Binary.FromText("${payload}", BinaryEncoding.Base64))) in Source`;
+  assert.deepEqual(await parseBase64Text(query, { gzip: true }), [{ A: 1 }]);
+});
+
+test("parseBase64Text rejects Deflate-compressed queries with a clear error", async () => {
+  const query = 'let S = Json.Document(Binary.Decompress(Binary.FromText("AAAA", BinaryEncoding.Base64), Compression.Deflate)) in S';
+  await assert.rejects(() => parseBase64Text(query), /Deflate/);
+});
+
+test("extractBase64Query leaves plain Base64 to the caller's gzip setting", () => {
+  assert.deepEqual(extractBase64Query("  W10=  "), {
+    payload: "W10=",
+    compression: null,
+  });
+  assert.deepEqual(extractBase64Query('let Base64 = "W10=" in Base64'), {
+    payload: "W10=",
+    compression: null,
+  });
 });
