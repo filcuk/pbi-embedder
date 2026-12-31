@@ -119,6 +119,7 @@ export function formatConversionLead({ input, output }) {
  *   setFamily: (family: Family) => ToolSelection,
  *   setInput: (input: Format) => ToolSelection,
  *   setOutput: (output: Format) => ToolSelection,
+ *   swap: () => ToolSelection,
  *   setQuoteStyle: (quoteStyle: QuoteStyle) => ToolSelection,
  *   setFormatting: (formatting: Formatting) => ToolSelection,
  *   setIncludeParsing: (includeParsing: boolean) => ToolSelection,
@@ -186,6 +187,11 @@ export function createSelection(initial = {}) {
     setOutput(next) {
       if (!isFormat(next) || next === input) return snapshot();
       output = next;
+      return snapshot();
+    },
+    /** Exchange input and output formats (always distinct, so always valid). */
+    swap() {
+      [input, output] = [output, input];
       return snapshot();
     },
     setQuoteStyle(next) {

@@ -165,3 +165,16 @@ test("formatConversionLead covers each format pair wording", () => {
     "Convert JSON records to Base64-encoded JSON."
   );
 });
+
+test("swap exchanges input and output formats", () => {
+  const selection = createSelection({ input: "tabular", output: "m-json" });
+  const state = selection.swap();
+  assert.equal(state.input, "m-json");
+  assert.equal(state.output, "tabular");
+  assert.equal(selection.showMJsonOptions(), false);
+  selection.swap();
+  assert.deepEqual(
+    [selection.get().input, selection.get().output],
+    ["tabular", "m-json"]
+  );
+});

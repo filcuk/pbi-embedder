@@ -6,7 +6,7 @@ Live site: [filcuk.github.io/pbi-embedder](https://filcuk.github.io/pbi-embedder
 
 ## What it does
 
-1. Choose **input** and **output** formats: Tabular, JSON, M-JSON, or Base64.
+1. Choose **input** and **output** formats: Tabular, JSON, M-JSON, or Base64. **Swap** exchanges them and carries the current output over as the new input.
 2. Edit or paste the input (or **Load sample**).
 3. When output is M-JSON, tune quote style, format (Original / Format / Compact), include parsing, and optional quote conversion.
 4. When input or output is Base64, optionally GZip-compress the JSON payload before encoding (on by default). When output is Base64, include parsing wraps a Power Query decode/`Table.FromRecords` query. Base64 input also accepts a whole `let … in` query: the payload is found through `Binary.FromText`, and the query's own `Binary.Decompress` step (GZip or none) decides decompression.

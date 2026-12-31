@@ -11,8 +11,13 @@ test("framework ships a non-empty FRAMEWORK_ICONS catalogue", () => {
   assert.deepEqual(FRAMEWORK_ICONS.lines, { ref: "note" });
 });
 
-test("APP_ICONS is empty in the framework itself", () => {
-  assert.deepEqual(APP_ICONS, {});
+// Fork: the framework asserts APP_ICONS is empty; here it holds app icons.
+test("APP_ICONS adds fork icons without shadowing framework ids", () => {
+  for (const key of Object.keys(APP_ICONS)) {
+    assert.equal(key in FRAMEWORK_ICONS, false, key);
+    assert.equal(ICONS[key], APP_ICONS[key], key);
+  }
+  assert.ok(APP_ICONS.swap?.markup);
 });
 
 test("merged ICONS includes every framework id", () => {

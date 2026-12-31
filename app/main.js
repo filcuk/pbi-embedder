@@ -545,6 +545,60 @@ const inputFormatApi = initSegmentedControl(
   }
 );
 
+/**
+ * Current output payload, or null when there is nothing to carry over
+ * (empty output or a failed convert).
+ * @returns {import("./tools/convert.js").TableData | string | null}
+ */
+function readOutputValue() {
+  const { output } = selection.get();
+  if (output === "tabular") {
+    return lastOutputTable?.columns?.length ? lastOutputTable : null;
+  }
+  const api =
+    output === "json"
+      ? outputJsonApi
+      : output === "base64"
+        ? outputBase64Api
+        : outputMJsonApi;
+  const text = api?.getSource() ?? "";
+  return text.trim() ? text : null;
+}
+
+/**
+ * Swap input and output: the current output becomes the new input, so e.g.
+ * Tabular → M-JSON followed by swap opens that M-JSON for editing.
+ * With an empty output only the formats swap (the stored input is kept).
+ */
+function swapFormats() {
+  const carried = readOutputValue();
+  const state = selection.swap();
+  if (carried !== null) {
+    writeInputValue(
+      state.input,
+      typeof carried === "string"
+        ? carried
+        : {
+            columns: carried.columns.map((column) => ({ ...column })),
+            rows: carried.rows.map((row) => ({
+              ...row,
+              cells: { ...(row.cells ?? {}) },
+            })),
+          }
+    );
+  }
+  inputFormatApi?.selectValue(state.input, { emit: false });
+  // Enable the new output segment before selecting it (see input onChange).
+  syncOutputAvailability(state.input);
+  outputFormatApi?.selectValue(state.output, { emit: false });
+  syncChrome();
+  scheduleConvert();
+}
+
+document
+  .getElementById("swap-formats-btn")
+  ?.addEventListener("click", swapFormats);
+
 const quoteStyleApi = initSegmentedControl(
   document.getElementById("quote-style-control"),
   {
