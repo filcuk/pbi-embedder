@@ -8,6 +8,10 @@ App-specific logic lives under [`app/tools/`](app/tools/) (`convert.js`, `select
 
 The always-applied [framework ownership rule](.cursor/rules/framework-ownership.mdc) defines which files app agents must treat as read-only. Follow it before editing an app fork.
 
+## Sibling app
+
+Base64 / compression helpers in `app/tools/convert.js` are duplicated in [`pbi-tabulator`](https://github.com/filcuk/pbi-tabulator) (`app/convert/binary.js`). Follow [`.cursor/rules/shared-binary-codec.mdc`](.cursor/rules/shared-binary-codec.mdc) when changing them.
+
 ## Lifecycle skills
 
 Multi-step workflows live under [`.cursor/skills/`](.cursor/skills/). Read the matching `SKILL.md` when the task fits; shared rules and the feature dependency inventory are in [`.cursor/skills/_shared/`](.cursor/skills/_shared/).
