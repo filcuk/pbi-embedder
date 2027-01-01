@@ -278,7 +278,7 @@ function isInputBlank(format) {
     if (!data?.columns?.length) return true;
     return data.rows.every((row) =>
       data.columns.every((column) =>
-        isBlankCell(row.cells?.[column.id], column.type)
+        isBlankCell(row.cells?.[column.id], column.resolvedType ?? column.type)
       )
     );
   }
